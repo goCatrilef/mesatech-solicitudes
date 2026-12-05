@@ -9,6 +9,10 @@ import com.mesatech.solicitudes.model.EstadoSolicitud;
 import com.mesatech.solicitudes.model.Solicitud;
 import com.mesatech.solicitudes.repository.CategoriaLocalRepository;
 import com.mesatech.solicitudes.repository.SolicitudRepository;
+import com.mesatech.solicitudes.kafka.EventPublisher;
+import com.mesatech.solicitudes.kafka.SolicitudEventos.SolicitudCreada;
+import com.mesatech.solicitudes.kafka.SolicitudEventos.SolicitudEstadoCambiado;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
@@ -24,11 +29,20 @@ public class SolicitudService {
 
     private final SolicitudRepository solicitudRepository;
     private final CategoriaLocalRepository categoriaLocalRepository;
+    private final EventPublisher eventPublisher;
+    private final String topicoCreada;
+    private final String topicoEstado;
 
     public SolicitudService(SolicitudRepository solicitudRepository,
-                            CategoriaLocalRepository categoriaLocalRepository) {
+                            CategoriaLocalRepository categoriaLocalRepository,
+                            EventPublisher eventPublisher,
+                            @Value("${app.kafka.topics.solicitud-creada}") String topicoCreada,
+                            @Value("${app.kafka.topics.solicitud-estado}") String topicoEstado) {
         this.solicitudRepository = solicitudRepository;
         this.categoriaLocalRepository = categoriaLocalRepository;
+        this.eventPublisher = eventPublisher;
+        this.topicoCreada = topicoCreada;
+        this.topicoEstado = topicoEstado;
     }
 
     /** Solo acepta categorias presentes en la COPIA LOCAL (nunca consulta el RDS de Catalogo). */
@@ -47,7 +61,13 @@ public class SolicitudService {
         s.setPrioridad(request.prioridad());
         s.setEstado(EstadoSolicitud.CREADA);
         s.setFechaCreacion(Instant.now());
-        return solicitudRepository.save(s);
+        Solicitud guardada = solicitudRepository.save(s);
+        // Evento Kafka (key = id de la solicitud). Se envia despues del commit.
+        String eventId = UUID.randomUUID().toString();
+        SolicitudCreada ev = new SolicitudCreada(eventId, guardada.getId(), guardada.getCategoriaId(),
+                guardada.getPrioridad().name(), Instant.now());
+        eventPublisher.publicar(topicoCreada, String.valueOf(guardada.getId()), eventId, ev.aJson());
+        return guardada;
     }
 
     @Transactional
@@ -61,11 +81,18 @@ public class SolicitudService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Transicion no permitida: " + s.getEstado() + " -> " + nuevo + motivo);
         }
+        EstadoSolicitud anterior = s.getEstado();
         s.setEstado(nuevo);
         if (request.atencion() != null && !request.atencion().isBlank()) {
             s.setAtencion(request.atencion());
         }
-        return solicitudRepository.save(s);
+        Solicitud guardada = solicitudRepository.save(s);
+        // Evento Kafka (key = id de la solicitud): dos cambios de la misma solicitud caen en la misma particion, en orden.
+        String eventId = UUID.randomUUID().toString();
+        SolicitudEstadoCambiado ev = new SolicitudEstadoCambiado(eventId, guardada.getId(),
+                anterior.name(), nuevo.name(), Instant.now());
+        eventPublisher.publicar(topicoEstado, String.valueOf(guardada.getId()), eventId, ev.aJson());
+        return guardada;
     }
 
     @Transactional(readOnly = true)
