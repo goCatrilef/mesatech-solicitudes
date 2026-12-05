@@ -1,5 +1,6 @@
 package com.mesatech.solicitudes.kafka;
 
+import org.springframework.kafka.support.KafkaUtils;
 import com.mesatech.solicitudes.kafka.SolicitudEventos.SolicitudCreada;
 import com.mesatech.solicitudes.kafka.SolicitudEventos.SolicitudEstadoCambiado;
 import com.mesatech.solicitudes.service.SeguimientoService;
@@ -36,7 +37,7 @@ public class SolicitudListeners {
                                  @Header(KafkaHeaders.OFFSET) long offset,
                                  @Header(KafkaHeaders.RECEIVED_KEY) String key) {
         String decision = service.procesarCreada(ev, topico, particion, offset, key);
-        operacionLog.info(campos("evento", "CONSUMO", "grupo", "seguimiento", "topico", topico,
+        operacionLog.info(campos("evento", "CONSUMO", "grupo", String.valueOf(KafkaUtils.getConsumerGroupId()), "topico", topico,
                 "particion", particion, "offset", offset, "key", key, "eventId", ev.eventId(),
                 "resultado", decision == null ? "DUPLICADO_IGNORADO" : "PROCESADO", "decision", decision));
     }
@@ -49,7 +50,7 @@ public class SolicitudListeners {
                                 @Header(KafkaHeaders.OFFSET) long offset,
                                 @Header(KafkaHeaders.RECEIVED_KEY) String key) {
         String resultado = service.procesarEstado(ev, topico, particion, offset, key);
-        operacionLog.info(campos("evento", "CONSUMO", "grupo", "historial", "topico", topico,
+        operacionLog.info(campos("evento", "CONSUMO", "grupo", String.valueOf(KafkaUtils.getConsumerGroupId()), "topico", topico,
                 "particion", particion, "offset", offset, "key", key, "eventId", ev.eventId(),
                 "resultado", resultado == null ? "DUPLICADO_IGNORADO" : "PROCESADO", "decision", resultado));
     }

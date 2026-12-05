@@ -1,5 +1,6 @@
 package com.mesatech.solicitudes.kafka;
 
+import org.springframework.kafka.support.KafkaUtils;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.TopicPartition;
 import org.springframework.context.annotation.Bean;
@@ -67,12 +68,12 @@ public class KafkaCommonConfig implements KafkaListenerConfigurer {
                         .map(FieldError::getField).collect(Collectors.joining(","));
                 String motivo = invalido.getBindingResult().getFieldErrors().stream()
                         .map(f -> f.getField() + ": " + f.getDefaultMessage()).collect(Collectors.joining("; "));
-                operacionLog.warn(campos("evento", "CONSUMO", "topico", rec.topic(), "particion", rec.partition(),
+                operacionLog.warn(campos("evento", "CONSUMO", "grupo", String.valueOf(KafkaUtils.getConsumerGroupId()), "topico", rec.topic(), "particion", rec.partition(),
                         "offset", rec.offset(), "key", rec.key(), "eventId", eventId,
                         "resultado", "RECHAZADO_VALIDACION", "campo", campo, "motivo", motivo,
                         "destino", rec.topic() + ".DLT"));
             } else {
-                operacionLog.error(campos("evento", "CONSUMO", "topico", rec.topic(), "particion", rec.partition(),
+                operacionLog.error(campos("evento", "CONSUMO", "grupo", String.valueOf(KafkaUtils.getConsumerGroupId()), "topico", rec.topic(), "particion", rec.partition(),
                         "offset", rec.offset(), "key", rec.key(), "eventId", eventId,
                         "resultado", "FALLO_DEFINITIVO", "motivo", String.valueOf(causa.getMessage()),
                         "destino", rec.topic() + ".DLT"));
