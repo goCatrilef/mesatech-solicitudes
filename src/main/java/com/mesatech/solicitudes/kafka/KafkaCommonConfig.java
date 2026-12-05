@@ -1,6 +1,7 @@
 package com.mesatech.solicitudes.kafka;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.TopicPartition;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.annotation.KafkaListenerConfigurer;
@@ -54,7 +55,10 @@ public class KafkaCommonConfig implements KafkaListenerConfigurer {
 
     @Bean
     public CommonErrorHandler kafkaErrorHandler(KafkaTemplate<String, String> template, OperacionLog operacionLog) {
-        DeadLetterPublishingRecoverer dlt = new DeadLetterPublishingRecoverer(template);
+        // Spring Kafka 4 usa por defecto el sufijo "-dlt"; se fija ".DLT" (los topicos se crean con 3 particiones)
+        // y la MISMA particion del registro original, para conservar la afinidad por key.
+        DeadLetterPublishingRecoverer dlt = new DeadLetterPublishingRecoverer(template,
+                (rec, ex) -> new TopicPartition(rec.topic() + ".DLT", rec.partition()));
         ConsumerRecordRecoverer recoverer = (ConsumerRecord<?, ?> rec, Exception ex) -> {
             Throwable causa = (ex instanceof ListenerExecutionFailedException && ex.getCause() != null) ? ex.getCause() : ex;
             String eventId = extraerEventId(rec.value());
